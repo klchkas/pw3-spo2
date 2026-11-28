@@ -6,6 +6,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Arrange files
+        run: |
+          mkdir -p app/src/main/java/dev/pw3/spo2
+          APP=$(grep -l namespace build*.gradle | head -n 1)
+          ROOT=$(grep -L namespace build*.gradle | head -n 1)
+          cp "$APP" app/build.gradle
+          cp "$ROOT" root.tmp
+          rm build*.gradle
+          mv root.tmp build.gradle
+          cp AndroidManifest.xml app/src/main/
+          cp MainActivity.java Estimator.java app/src/main/java/dev/pw3/spo2/
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
