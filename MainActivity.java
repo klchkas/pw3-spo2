@@ -29,7 +29,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     private final List<Long> times = new ArrayList<>();
     private final Runnable done = this::finishMeasure;
     private SensorManager sensors;
-    private Sensor ppg;
+    private String report = "";
     private TextView result, details;
     private Button start, redButton, irButton;
     private Estimator.Channel[] channels;
@@ -85,15 +85,33 @@ public class MainActivity extends Activity implements SensorEventListener {
         irButton.setText("IR: " + (ir < 0 ? "?" : ir));
     }
 
-    private Sensor findPpg() {
-        StringBuilder all = new StringBuilder("Сенсори:\n");
+    /** Tries every PPG-like sensor at several rates and records what happened. */
+    private boolean startPpg() {
+        StringBuilder log = new StringBuilder("Діагностика v2, Android " + android.os.Build.VERSION.SDK_INT + "\n");
+        int[] delays = {10000, 20000, 40000, SensorManager.SENSOR_DELAY_NORMAL};
         for (Sensor s : sensors.getSensorList(Sensor.TYPE_ALL)) {
-            all.append(s.getName()).append(" | ").append(s.getStringType()).append('\n');
-            if ("com.google.wear.sensor.ppg".equals(s.getStringType())
-                    || s.getName().equals("AFE4950 PPG Sensor")) return s;
+            String id = (s.getName() + " " + s.getStringType()).toLowerCase(Locale.US);
+            if (!id.contains("ppg")) continue;
+            log.append('\n').append(s.getName()).append('\n').append(s.getStringType())
+                    .append("\nmode ").append(s.getReportingMode())
+                    .append(", wake ").append(s.isWakeUpSensor())
+                    .append(", min ").append(s.getMinDelay()).append('\n');
+            for (int delay : delays) {
+                try {
+                    boolean ok = sensors.registerListener(this, s, delay);
+                    log.append(delay).append(ok ? ": OK\n" : ": false\n");
+                    if (ok) {
+                        report = log.toString();
+                        return true;
+                    }
+                    sensors.unregisterListener(this);
+                } catch (Exception e) {
+                    log.append(delay).append(": ").append(e.getMessage()).append('\n');
+                }
+            }
         }
-        details.setText(all);
-        return null;
+        report = log.toString();
+        return false;
     }
 
     private void startMeasure() {
@@ -102,11 +120,15 @@ public class MainActivity extends Activity implements SensorEventListener {
             requestPermissions(new String[]{Manifest.permission.BODY_SENSORS}, 1);
             return;
         }
-        ppg = findPpg();
-        if (ppg == null) { result.setText("PPG не знайдено"); return; }
         values.clear();
         times.clear();
-        if (!sensors.registerListener(this, ppg, 10000)) { result.setText("Доступ відхилено"); return; }
+        channels = null;
+        if (!startPpg()) {
+            result.setText("Датчик не запустився");
+            details.setText(report);
+            return;
+        }
+        details.setText(report);
         running = true;
         start.setEnabled(false);
         result.setText("Не рухайтесь\n" + SECONDS + " с");
@@ -180,7 +202,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             table.append(String.format(Locale.US, "%d: %.0f / %.3f / %.0f / %.2f%n",
                     i, c.dc, c.perfusion * 100, c.bpm, c.quality));
         }
-        details.setText(table);
+        details.setText(table.append('\n').append(report));
         if (red < 0 || ir < 0 || red == ir || red >= channels.length || ir >= channels.length) {
             result.setText("Оберіть канали\nRed та IR");
             return;
